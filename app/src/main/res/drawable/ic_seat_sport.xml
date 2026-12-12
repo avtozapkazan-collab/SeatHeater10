@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="176dp"
+    android:viewportWidth="160"
+    android:viewportHeight="176">
+
+    <!-- Стойки подголовника -->
+    <path
+        android:fillColor="#4A4E5A"
+        android:pathData="M68,30h5v9h-5z M87,30h5v9h-5z" />
+
+    <!-- Подголовник: основной объем -->
+    <path
+        android:fillColor="#262830"
+        android:strokeColor="#B8BEC9"
+        android:strokeWidth="1.4"
+        android:pathData="M62,10 C62,7 65,6 80,6 C95,6 98,7 98,10 L100,26 C100,29 96,31 80,31 C64,31 60,29 60,26 Z" />
+
+    <!-- Подголовник: внутренняя вставка -->
+    <path
+        android:fillColor="#1A1C22"
+        android:pathData="M66,11 C66,9 69,9 80,9 C91,9 94,9 94,11 L95,24 C95,26 92,27 80,27 C68,27 65,26 65,24 Z" />
+
+    <!-- Спинка: левая и правая боковая поддержка -->
+    <path
+        android:fillColor="#25272F"
+        android:strokeColor="#AEB4C0"
+        android:strokeWidth="1.5"
+        android:pathData="M56,38 C59,36 66,35 80,35 C94,35 101,36 104,38 L112,56 C117,64 120,73 117,84 L114,98 C119,106 124,115 123,126 L120,132 L40,132 L37,126 C36,115 41,106 46,98 L43,84 C40,73 43,64 48,56 Z" />
+
+    <!-- Спинка: центральная секция -->
+    <path
+        android:fillColor="#17191F"
+        android:strokeColor="#484C58"
+        android:strokeWidth="1.0"
+        android:pathData="M60,40 C65,39 72,39 80,39 C88,39 95,39 100,40 L104,64 L103,124 L57,124 L56,64 Z" />
+
+    <!-- Горизонтальная прострочка плеч -->
+    <path
+        android:strokeColor="#565B68"
+        android:strokeWidth="1.1"
+        android:pathData="M56,63 Q80,66 104,63" />
+
+    <!-- Вертикальные швы боковых валиков -->
+    <path
+        android:strokeColor="#7A808E"
+        android:strokeWidth="0.9"
+        android:pathData="M53,52 Q47,73 53,97 M107,52 Q113,73 107,97" />
+
+    <!-- Нижняя подушка сиденья: внешний контур -->
+    <path
+        android:fillColor="#23252D"
+        android:strokeColor="#B8BEC9"
+        android:strokeWidth="1.5"
+        android:pathData="M34,124 C40,120 46,120 51,123 L109,123 C114,120 120,120 126,124 C132,128 134,137 131,146 C128,154 119,158 106,159 L54,159 C41,158 32,154 29,146 C26,137 28,128 34,124 Z" />
+
+    <!-- Нижняя подушка: центральное углубление -->
+    <path
+        android:fillColor="#14161B"
+        android:strokeColor="#4A4E5B"
+        android:strokeWidth="1.0"
+        android:pathData="M48,127 L112,127 C116,131 117,141 114,149 C108,152 96,153 80,153 C64,153 52,152 46,149 C43,141 44,131 48,127 Z" />
+
+    <!-- Подсветка передней кромки сиденья -->
+    <path
+        android:strokeColor="#6E7482"
+        android:strokeWidth="1.1"
+        android:pathData="M42,155 Q80,158 118,155" />
+</vector>

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="160dp"
+    android:height="176dp"
+    android:viewportWidth="160"
+    android:viewportHeight="176">
+
+    <!-- Левая волна подогрева -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M61,138 C57,130 65,122 61,114 C58,108 60,104 61,100" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M61,94 L56.5,103 L65.5,103 Z" />
+
+    <!-- Центральная волна подогрева -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M80,138 C76,130 84,122 80,114 C77,108 79,104 80,100" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M80,94 L75.5,103 L84.5,103 Z" />
+
+    <!-- Правая волна подогрева -->
+    <path
+        android:strokeColor="#FFFFFF"
+        android:strokeWidth="2.4"
+        android:strokeLineCap="round"
+        android:pathData="M99,138 C95,130 103,122 99,114 C96,108 98,104 99,100" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M99,94 L94.5,103 L103.5,103 Z" />
+</vector>

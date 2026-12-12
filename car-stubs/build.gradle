@@ -1,0 +1,26 @@
+plugins {
+    id 'java-library'
+}
+
+java {
+    sourceCompatibility = JavaVersion.VERSION_1_8
+    targetCompatibility = JavaVersion.VERSION_1_8
+}
+
+sourceSets {
+    sdkStubs {
+        java {
+            srcDirs = ['src/sdkStubs/java']
+        }
+    }
+    main {
+        java {
+            srcDirs = ['src/main/java']
+        }
+        compileClasspath += sourceSets.sdkStubs.output
+    }
+}
+
+jar {
+    from sourceSets.main.output
+}

@@ -1,0 +1,897 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="#0B0C10"
+    android:paddingLeft="16dp"
+    android:paddingTop="68dp"
+    android:paddingRight="16dp"
+    android:paddingBottom="20dp">
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <!-- Шапка со статусом CarService и датчиками 0x2840191a / 0x28401902 -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:paddingHorizontal="16dp"
+            android:paddingVertical="12dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="UNI-S КЛИМАТ И СИДЕНЬЯ"
+                        android:textColor="#FFFFFF"
+                        android:textSize="19sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="2dp"
+                        android:text="CarService: подключение..."
+                        android:textColor="#FFB74D"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginEnd="14dp"
+                        android:gravity="end"
+                        android:orientation="vertical">
+
+                        <TextView
+                            android:id="@+id/tvSensorsTemp"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Салон: --°C  ·  Улица: --°C"
+                            android:textColor="#7AE0C4"
+                            android:textSize="14sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvAirQuality"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:layout_marginTop="2dp"
+                            android:text="Воздух (салон / улица): -- / --"
+                            android:textColor="#9AA0AC"
+                            android:textSize="12sp" />
+                    </LinearLayout>
+
+                    <Button
+                        android:id="@+id/btnOpenStockClimate"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:backgroundTint="#232732"
+                        android:text="Штатный климат"
+                        android:textColor="#7AE0C4"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/tvLastEvent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:ellipsize="end"
+                android:maxLines="1"
+                android:text="HAL: ожидание CarPropertyManager"
+                android:textColor="#7E8594"
+                android:textSize="11sp" />
+
+            <!-- Компактный баннер при SecurityException или отсутствии прав -->
+            <LinearLayout
+                android:id="@+id/bannerFallback"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:background="#261A16"
+                android:gravity="center_vertical"
+                android:orientation="horizontal"
+                android:padding="10dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/tvFallbackReason"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:text="Нет системных прав CarService. Включите «Спецвозможности» для управления без root или откройте штатный климат."
+                    android:textColor="#FFAB91"
+                    android:textSize="12sp" />
+
+                <Button
+                    android:id="@+id/btnClimateMap"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="8dp"
+                    android:backgroundTint="#232732"
+                    android:text="Карта климата"
+                    android:textColor="#7AE0C4"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnEnableAccessibility"
+                    android:layout_width="wrap_content"
+                    android:layout_height="36dp"
+                    android:layout_marginStart="8dp"
+                    android:backgroundTint="#E64A19"
+                    android:text="Спецвозможности"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Блок управления климат-контролем (зоны, вентилятор, обдув, режимы) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="14dp">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <!-- Единая температура 1-зонного климата (0x15600503, Area 0xf / 0x1) -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:gravity="center"
+                    android:orientation="vertical">
+
+                    <TextView
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Температура климата (1 зона)"
+                        android:textColor="#9AA0AC"
+                        android:textSize="12sp" />
+
+                    <LinearLayout
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnTempMinus"
+                            android:layout_width="48dp"
+                            android:layout_height="44dp"
+                            android:backgroundTint="#232732"
+                            android:text="−"
+                            android:textColor="#FFFFFF"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/tvTempSet"
+                            android:layout_width="104dp"
+                            android:layout_height="wrap_content"
+                            android:gravity="center"
+                            android:text="--.-°C"
+                            android:textColor="#FFFFFF"
+                            android:textSize="24sp"
+                            android:textStyle="bold" />
+
+                        <Button
+                            android:id="@+id/btnTempPlus"
+                            android:layout_width="48dp"
+                            android:layout_height="44dp"
+                            android:backgroundTint="#232732"
+                            android:text="+"
+                            android:textColor="#FFFFFF"
+                            android:textSize="20sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+
+                <!-- Вентилятор (0x15400500 / ACK 0x15400514) -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1.25"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingHorizontal="8dp">
+
+                    <TextView
+                        android:id="@+id/tvFanSpeed"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Вентилятор: 0 (ACK: 0)"
+                        android:textColor="#7AE0C4"
+                        android:textSize="13sp"
+                        android:textStyle="bold" />
+
+                    <LinearLayout
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal">
+
+                        <Button
+                            android:id="@+id/btnFanMinus"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:backgroundTint="#232732"
+                            android:text="−"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+
+                        <SeekBar
+                            android:id="@+id/sbFanSpeed"
+                            android:layout_width="0dp"
+                            android:layout_height="44dp"
+                            android:layout_weight="1"
+                            android:max="7"
+                            android:progress="0"
+                            android:progressBackgroundTint="#2A2E39"
+                            android:progressTint="#7AE0C4"
+                            android:thumbTint="#7AE0C4" />
+
+                        <Button
+                            android:id="@+id/btnFanPlus"
+                            android:layout_width="44dp"
+                            android:layout_height="44dp"
+                            android:backgroundTint="#232732"
+                            android:text="+"
+                            android:textColor="#FFFFFF"
+                            android:textSize="18sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- Кнопки режимов: POWER, A/C, MAX A/C, AUTO, Рецирк, Авто-рецирк -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnPower"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="POWER"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnAc"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="A/C"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnMaxAc"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="MAX A/C"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnAuto"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="AUTO"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnRecirc"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="РЕЦИРК."
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+
+                <Button
+                    android:id="@+id/btnAutoRecirc"
+                    android:layout_width="0dp"
+                    android:layout_height="42dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1.15"
+                    android:backgroundTint="#232732"
+                    android:text="АВТО РЕЦ."
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- Кнопки обдува, стёкол, ионизатора, автоотпотевания и руля -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnDirFace"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="ЛИЦО"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/btnDirFaceFloor"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1.15"
+                    android:backgroundTint="#232732"
+                    android:text="ЛИЦО+НОГИ"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+
+                <Button
+                    android:id="@+id/btnDirFloor"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="НОГИ"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/btnDirDefrostFloor"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1.15"
+                    android:backgroundTint="#232732"
+                    android:text="ЛОБ.+НОГИ"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+
+                <Button
+                    android:id="@+id/btnFrontDefrost"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="ЛОБОВОЕ"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+
+                <Button
+                    android:id="@+id/btnRearDefrost"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="ЗАДНЕЕ"
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+
+                <Button
+                    android:id="@+id/btnMaxDefrost"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1.1"
+                    android:backgroundTint="#232732"
+                    android:text="MAX ЛОБ."
+                    android:textColor="#FFFFFF"
+                    android:textSize="10sp" />
+            </LinearLayout>
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="8dp"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <Button
+                    android:id="@+id/btnIonizer"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginEnd="4dp"
+                    android:layout_weight="1"
+                    android:backgroundTint="#232732"
+                    android:text="ИОНИЗАТОР"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <Button
+                    android:id="@+id/btnAutoDefog"
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginHorizontal="4dp"
+                    android:layout_weight="1.2"
+                    android:backgroundTint="#232732"
+                    android:text="АВТООТПОТЕВАНИЕ"
+                    android:textColor="#FFFFFF"
+                    android:textSize="11sp" />
+
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:layout_weight="1.4"
+                    android:background="#1D202A"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingHorizontal="8dp">
+
+                    <TextView
+                        android:id="@+id/tvWheelHeat"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="Руль: 0"
+                        android:textColor="#D0D5DF"
+                        android:textSize="12sp"
+                        android:textStyle="bold" />
+
+                    <Button
+                        android:id="@+id/btnWheelMinus"
+                        android:layout_width="38dp"
+                        android:layout_height="34dp"
+                        android:backgroundTint="#2A2F3D"
+                        android:text="−"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp" />
+
+                    <Button
+                        android:id="@+id/btnWheelPlus"
+                        android:layout_width="38dp"
+                        android:layout_height="34dp"
+                        android:layout_marginStart="4dp"
+                        android:backgroundTint="#2A2F3D"
+                        android:text="+"
+                        android:textColor="#FFFFFF"
+                        android:textSize="14sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Спортивные кресла водителя и пассажира (подогрев 0x1540050b + вентиляция 0x15400513) -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:weightSum="2">
+
+            <!-- ВОДИТЕЛЬ -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Сиденье водителя"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <FrameLayout
+                    android:layout_width="132dp"
+                    android:layout_height="144dp"
+                    android:layout_marginTop="6dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Сиденье водителя"
+                        android:src="@drawable/ic_seat_sport" />
+
+                    <ImageView
+                        android:id="@+id/ivDriverHeatWaves"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Индикация сиденья водителя"
+                        android:src="@drawable/ic_heat_waves" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="6dp"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/vDriverBar1"
+                        android:layout_width="22dp"
+                        android:layout_height="4dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="#2E323E" />
+
+                    <View
+                        android:id="@+id/vDriverBar2"
+                        android:layout_width="22dp"
+                        android:layout_height="4dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="#2E323E" />
+
+                    <View
+                        android:id="@+id/vDriverBar3"
+                        android:layout_width="22dp"
+                        android:layout_height="4dp"
+                        android:background="#2E323E" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvDriverLevel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Подогрев: Выкл (0)"
+                    android:textColor="#8C93A2"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/sbDriver"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:max="3"
+                    android:progress="0"
+                    android:progressBackgroundTint="#2A2E39"
+                    android:progressTint="#FF4530"
+                    android:thumbTint="#7AE0C4" />
+
+                <TextView
+                    android:id="@+id/tvDriverVentLevel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Вентиляция: Выкл (0)"
+                    android:textColor="#8C93A2"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/sbDriverVent"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:max="3"
+                    android:progress="0"
+                    android:progressBackgroundTint="#2A2E39"
+                    android:progressTint="#42A5F5"
+                    android:thumbTint="#42A5F5" />
+
+                <Button
+                    android:id="@+id/btnDriverMax"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="#262A36"
+                    android:text="НА МАКСИМУМ (3)"
+                    android:textColor="#FF7043"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- ПАССАЖИР -->
+            <LinearLayout
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_card"
+                android:gravity="center_horizontal"
+                android:orientation="vertical"
+                android:padding="16dp">
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Сиденье пассажира"
+                    android:textColor="#FFFFFF"
+                    android:textSize="17sp"
+                    android:textStyle="bold" />
+
+                <FrameLayout
+                    android:layout_width="132dp"
+                    android:layout_height="144dp"
+                    android:layout_marginTop="6dp">
+
+                    <ImageView
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Сиденье пассажира"
+                        android:src="@drawable/ic_seat_sport" />
+
+                    <ImageView
+                        android:id="@+id/ivPassengerHeatWaves"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
+                        android:contentDescription="Индикация сиденья пассажира"
+                        android:src="@drawable/ic_heat_waves" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:layout_marginBottom="6dp"
+                    android:orientation="horizontal">
+
+                    <View
+                        android:id="@+id/vPassengerBar1"
+                        android:layout_width="22dp"
+                        android:layout_height="4dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="#2E323E" />
+
+                    <View
+                        android:id="@+id/vPassengerBar2"
+                        android:layout_width="22dp"
+                        android:layout_height="4dp"
+                        android:layout_marginEnd="6dp"
+                        android:background="#2E323E" />
+
+                    <View
+                        android:id="@+id/vPassengerBar3"
+                        android:layout_width="22dp"
+                        android:layout_height="4dp"
+                        android:background="#2E323E" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tvPassengerLevel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:text="Подогрев: Выкл (0)"
+                    android:textColor="#8C93A2"
+                    android:textSize="14sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/sbPassenger"
+                    android:layout_width="match_parent"
+                    android:layout_height="42dp"
+                    android:layout_marginTop="2dp"
+                    android:max="3"
+                    android:progress="0"
+                    android:progressBackgroundTint="#2A2E39"
+                    android:progressTint="#FF4530"
+                    android:thumbTint="#7AE0C4" />
+
+                <TextView
+                    android:id="@+id/tvPassengerVentLevel"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:text="Вентиляция: Выкл (0)"
+                    android:textColor="#8C93A2"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+
+                <SeekBar
+                    android:id="@+id/sbPassengerVent"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:max="3"
+                    android:progress="0"
+                    android:progressBackgroundTint="#2A2E39"
+                    android:progressTint="#42A5F5"
+                    android:thumbTint="#42A5F5" />
+
+                <Button
+                    android:id="@+id/btnPassengerMax"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="8dp"
+                    android:backgroundTint="#262A36"
+                    android:text="НА МАКСИМУМ (3)"
+                    android:textColor="#FF7043"
+                    android:textSize="13sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+        </LinearLayout>
+
+        <!-- Глобальные кнопки для обоих сидений -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:orientation="horizontal"
+            android:weightSum="2">
+
+            <Button
+                android:id="@+id/btnTurnOnAllMax"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginEnd="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#E64A19"
+                android:text="ВКЛЮЧИТЬ ВСЁ НА МАКСИМУМ"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnTurnOffAll"
+                android:layout_width="0dp"
+                android:layout_height="52dp"
+                android:layout_marginStart="8dp"
+                android:layout_weight="1"
+                android:backgroundTint="#C62828"
+                android:text="ВЫКЛЮЧИТЬ ВСЁ"
+                android:textColor="#FFFFFF"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+
+        <!-- Настройки автозапуска и виджета -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:background="@drawable/bg_card"
+            android:orientation="vertical"
+            android:padding="16dp">
+
+            <Switch
+                android:id="@+id/swAutoStart"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="Автозапуск подогрева водителя при старте ГУ"
+                android:textColor="#FFFFFF"
+                android:textSize="15sp"
+                android:thumbTint="#7AE0C4"
+                android:trackTint="#2A2E39" />
+
+            <TextView
+                android:id="@+id/tvTempThreshold"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="10dp"
+                android:text="Порог температуры на улице: ≤ +5 °C"
+                android:textColor="#9AA0AC"
+                android:textSize="14sp" />
+
+            <SeekBar
+                android:id="@+id/sbTempThreshold"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:max="50"
+                android:progress="35"
+                android:progressBackgroundTint="#2A2E39"
+                android:progressTint="#7AE0C4"
+                android:thumbTint="#7AE0C4" />
+
+            <TextView
+                android:id="@+id/tvAutoLevel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Уровень при автозапуске: 3 (Максимум)"
+                android:textColor="#9AA0AC"
+                android:textSize="14sp" />
+
+            <SeekBar
+                android:id="@+id/sbAutoLevel"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:max="2"
+                android:progress="2"
+                android:progressBackgroundTint="#2A2E39"
+                android:progressTint="#FF4530"
+                android:thumbTint="#7AE0C4" />
+
+            <TextView
+                android:id="@+id/tvTimer"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="6dp"
+                android:text="Таймер автоотключения: 15 мин"
+                android:textColor="#9AA0AC"
+                android:textSize="14sp" />
+
+            <SeekBar
+                android:id="@+id/sbTimer"
+                android:layout_width="match_parent"
+                android:layout_height="40dp"
+                android:max="6"
+                android:progress="3"
+                android:progressBackgroundTint="#2A2E39"
+                android:progressTint="#7AE0C4"
+                android:thumbTint="#7AE0C4" />
+
+            <Button
+                android:id="@+id/btnFloating"
+                android:layout_width="match_parent"
+                android:layout_height="48dp"
+                android:layout_marginTop="10dp"
+                android:backgroundTint="#232732"
+                android:text="ВКЛЮЧИТЬ ПЛАВАЮЩУЮ КНОПКУ ПОВЕРХ ВСЕХ ОКОН"
+                android:textColor="#7AE0C4"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <Button
+                android:id="@+id/btnCheckUpdate"
+                android:layout_width="match_parent"
+                android:layout_height="44dp"
+                android:layout_marginTop="8dp"
+                android:backgroundTint="#1D222E"
+                android:text="ПРОВЕРИТЬ ОБНОВЛЕНИЕ ПО ВОЗДУХУ"
+                android:textColor="#D0D5DF"
+                android:textSize="13sp"
+                android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+</ScrollView>

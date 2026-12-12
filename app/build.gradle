@@ -1,0 +1,44 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.changan.seatheater'
+    compileSdk 33
+
+    def ghRunRaw = System.getenv("GITHUB_RUN_NUMBER")
+    def ghRun = (ghRunRaw != null && ghRunRaw.isInteger()) ? ghRunRaw.toInteger() : 0
+    def ghRepo = System.getenv("GITHUB_REPOSITORY") ?: ""
+
+    defaultConfig {
+        applicationId "com.wt.airconditioner"
+        minSdk 28
+        targetSdk 29
+        versionCode (ghRun > 0 ? 100 + ghRun : 12)
+        versionName (ghRun > 0 ? "3.4.${ghRun}" : "3.4")
+        buildConfigField "String", "GITHUB_REPO", "\"${ghRepo}\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    if (file('libs/android.car.jar').exists()) {
+        compileOnly files('libs/android.car.jar')
+    } else {
+        compileOnly project(':car-stubs')
+    }
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">UNI-S Климат</string>
+    <string name="accessibility_service_label">UNI-S Климат (Дублёр)</string>
+    <string name="accessibility_service_description">Резервное управление подогревом сидений в штатном климате Changan UNI-S.</string>
+</resources>
