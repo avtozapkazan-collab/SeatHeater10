@@ -14,8 +14,8 @@ android {
         applicationId "com.wt.airconditioner"
         minSdk 28
         targetSdk 29
-        versionCode (ghRun > 0 ? 100 + ghRun : 12)
-        versionName (ghRun > 0 ? "3.4.${ghRun}" : "3.4")
+        versionCode (ghRun > 0 ? 100 + ghRun : 13)
+        versionName (ghRun > 0 ? "3.5.${ghRun}" : "3.5")
         buildConfigField "String", "GITHUB_REPO", "\"${ghRepo}\""
     }
 

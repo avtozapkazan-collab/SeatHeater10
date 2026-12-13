@@ -1,10 +1,13 @@
 package com.changan.seatheater;
 
+import android.app.ActivityManager;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.pm.ResolveInfo;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
@@ -28,26 +31,37 @@ import android.widget.Toast;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
+import java.io.File;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+
 public class MainActivity extends AppCompatActivity {
     private TextView tvStatus, tvSensorsTemp, tvAirQuality, tvLastEvent, tvFallbackReason;
+    private TextView tvBoardVoltage, tvBoardVoltageRaw, tvPassengerOccupancy;
     private TextView tvTempSet, tvFanSpeed, tvWheelHeat;
     private TextView tvDriverLevel, tvPassengerLevel, tvDriverVentLevel, tvPassengerVentLevel;
-    private TextView tvTempThreshold, tvAutoLevel, tvTimer;
+    private TextView tvRearLeftLevel, tvRearRightLevel;
+    private TextView tvTempThreshold, tvAutoLevel, tvTimer, tvFloatingStatus;
 
-    private LinearLayout bannerFallback;
-    private Button btnEnableAccessibility, btnClimateMap;
+    private LinearLayout bannerFallback, rowFloatingToggle;
+    private Button btnEnableAccessibility, btnClimateMap, btnBackgroundSettings;
     private ImageView ivDriverHeatWaves, ivPassengerHeatWaves;
     private View vDriverBar1, vDriverBar2, vDriverBar3;
     private View vPassengerBar1, vPassengerBar2, vPassengerBar3;
 
     private SeekBar sbFanSpeed, sbDriver, sbPassenger, sbDriverVent, sbPassengerVent;
     private SeekBar sbTempThreshold, sbAutoLevel, sbTimer;
-    private Switch swAutoStart;
+    private Switch swAutoStart, swFloating;
 
     private Button btnPower, btnAc, btnMaxAc, btnAuto, btnRecirc, btnAutoRecirc;
     private Button btnDirFace, btnDirFaceFloor, btnDirFloor, btnDirDefrostFloor;
-    private Button btnFrontDefrost, btnRearDefrost, btnMaxDefrost, btnIonizer, btnAutoDefog;
-    private Button btnCheckUpdate;
+    private Button btnFrontDefrost, btnRearDefrost, btnMaxDefrost, btnFrontWindshieldHeat, btnIonizer, btnAutoDefog;
+    private Button btnRearLeft0, btnRearLeft1, btnRearLeft2;
+    private Button btnRearRight0, btnRearRight1, btnRearRight2;
+    private Button btnCheckUpdate, btnChangelog, btnCleanLauncher;
 
     private ChanganClimateController climateController;
     private ClimateState currentState = new ClimateState();
@@ -55,8 +69,19 @@ public class MainActivity extends AppCompatActivity {
 
     private final Handler timerHandler = new Handler(Looper.getMainLooper());
     private Runnable turnOffRunnable;
+    private final Runnable liveSyncRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!startupFailed && climateController != null && !isCarServiceBlocked()) {
+                climateController.refreshLiveClimateState();
+            }
+            timerHandler.postDelayed(this, 1200L);
+        }
+    };
     private final int[] timerOptions = {0, 5, 10, 15, 20, 30, 45};
     private boolean isSyncingUi = false;
+    private boolean isSyncingFloatingSwitch = false;
+    private boolean handledPassengerAutoOff = false;
     private boolean startupFailed = false;
 
     private final ChanganClimateController.Listener climateListener = this::renderClimateState;
@@ -88,11 +113,14 @@ public class MainActivity extends AppCompatActivity {
             initSavedSettings();
             bindClimateActions();
             bindSeatActions();
+            ensureFloatingServiceOnStartup();
+            updateFloatingSwitchUi();
 
             String lastCrash = prefs.getString(SeatHeaterApp.KEY_LAST_CRASH, null);
             if (lastCrash != null && !lastCrash.isEmpty()) {
                 tvLastEvent.setText("Предыдущий сбой: " + lastCrash.replace('\n', ' '));
             }
+            AppChangelog.showIfUpdated(this);
             OtaUpdater.checkForUpdate(this, false);
         } catch (Throwable t) {
             startupFailed = true;
@@ -130,14 +158,31 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!startupFailed && currentState != null) {
-            renderClimateState(currentState);
+        if (!startupFailed) {
+            ensureFloatingServiceOnStartup();
+            updateFloatingSwitchUi();
+            if (currentState != null) {
+                renderClimateState(currentState);
+            }
+            if (climateController != null) {
+                climateController.refreshLiveClimateState();
+            }
+            timerHandler.postDelayed(this::updateFloatingSwitchUi, 350L);
+            timerHandler.removeCallbacks(liveSyncRunnable);
+            timerHandler.postDelayed(liveSyncRunnable, 1200L);
         }
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        timerHandler.removeCallbacks(liveSyncRunnable);
     }
 
     @Override
     protected void onStop() {
         super.onStop();
+        timerHandler.removeCallbacks(liveSyncRunnable);
         if (climateController != null) {
             try {
                 climateController.release(climateListener);
@@ -149,6 +194,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        timerHandler.removeCallbacks(liveSyncRunnable);
         if (turnOffRunnable != null) {
             timerHandler.removeCallbacks(turnOffRunnable);
         }
@@ -157,6 +203,8 @@ public class MainActivity extends AppCompatActivity {
     private void bindViews() {
         tvStatus = findViewById(R.id.tvStatus);
         tvSensorsTemp = findViewById(R.id.tvSensorsTemp);
+        tvBoardVoltage = findViewById(R.id.tvBoardVoltage);
+        tvBoardVoltageRaw = findViewById(R.id.tvBoardVoltageRaw);
         tvAirQuality = findViewById(R.id.tvAirQuality);
         tvLastEvent = findViewById(R.id.tvLastEvent);
         tvFallbackReason = findViewById(R.id.tvFallbackReason);
@@ -172,9 +220,13 @@ public class MainActivity extends AppCompatActivity {
         tvPassengerLevel = findViewById(R.id.tvPassengerLevel);
         tvDriverVentLevel = findViewById(R.id.tvDriverVentLevel);
         tvPassengerVentLevel = findViewById(R.id.tvPassengerVentLevel);
+        tvRearLeftLevel = findViewById(R.id.tvRearLeftLevel);
+        tvRearRightLevel = findViewById(R.id.tvRearRightLevel);
+        tvPassengerOccupancy = findViewById(R.id.tvPassengerOccupancy);
         tvTempThreshold = findViewById(R.id.tvTempThreshold);
         tvAutoLevel = findViewById(R.id.tvAutoLevel);
         tvTimer = findViewById(R.id.tvTimer);
+        tvFloatingStatus = findViewById(R.id.tvFloatingStatus);
 
         ivDriverHeatWaves = findViewById(R.id.ivDriverHeatWaves);
         ivPassengerHeatWaves = findViewById(R.id.ivPassengerHeatWaves);
@@ -194,6 +246,9 @@ public class MainActivity extends AppCompatActivity {
         sbAutoLevel = findViewById(R.id.sbAutoLevel);
         sbTimer = findViewById(R.id.sbTimer);
         swAutoStart = findViewById(R.id.swAutoStart);
+        rowFloatingToggle = findViewById(R.id.rowFloatingToggle);
+        swFloating = findViewById(R.id.swFloating);
+        btnBackgroundSettings = findViewById(R.id.btnBackgroundSettings);
 
         btnPower = findViewById(R.id.btnPower);
         btnAc = findViewById(R.id.btnAc);
@@ -210,9 +265,20 @@ public class MainActivity extends AppCompatActivity {
         btnFrontDefrost = findViewById(R.id.btnFrontDefrost);
         btnRearDefrost = findViewById(R.id.btnRearDefrost);
         btnMaxDefrost = findViewById(R.id.btnMaxDefrost);
+        btnFrontWindshieldHeat = findViewById(R.id.btnFrontWindshieldHeat);
         btnIonizer = findViewById(R.id.btnIonizer);
         btnAutoDefog = findViewById(R.id.btnAutoDefog);
+
+        btnRearLeft0 = findViewById(R.id.btnRearLeft0);
+        btnRearLeft1 = findViewById(R.id.btnRearLeft1);
+        btnRearLeft2 = findViewById(R.id.btnRearLeft2);
+        btnRearRight0 = findViewById(R.id.btnRearRight0);
+        btnRearRight1 = findViewById(R.id.btnRearRight1);
+        btnRearRight2 = findViewById(R.id.btnRearRight2);
+
         btnCheckUpdate = findViewById(R.id.btnCheckUpdate);
+        btnChangelog = findViewById(R.id.btnChangelog);
+        btnCleanLauncher = findViewById(R.id.btnCleanLauncher);
 
         attachSeekBarTouchHelper(sbFanSpeed);
         attachSeekBarTouchHelper(sbDriver);
@@ -248,6 +314,14 @@ public class MainActivity extends AppCompatActivity {
                 Toast.makeText(this, "Не найдено окно штатного климата", Toast.LENGTH_SHORT).show();
             }
         });
+
+        if (btnCleanLauncher != null) {
+            btnCleanLauncher.setOnClickListener(v -> cleanStockLauncher());
+            btnCleanLauncher.setOnLongClickListener(v -> {
+                openStockLauncherAppSettings();
+                return true;
+            });
+        }
 
         btnEnableAccessibility.setOnClickListener(v -> {
             try {
@@ -411,10 +485,23 @@ public class MainActivity extends AppCompatActivity {
 
         btnFrontDefrost.setOnClickListener(v -> {
             if (isCarServiceBlocked()) {
-                dispatchFallbackClimate("Обогрев лобового", null, new String[]{"front_defrost", "defrost", "лобов", "windshield"}, true);
+                dispatchFallbackClimate("Обдув лобового", null, new String[]{"front_defrost", "defrost", "обдув лоб", "windshield"}, true);
                 return;
             }
             climateController.setFrontDefrost(!currentState.frontDefrostOn);
+        });
+
+        btnFrontWindshieldHeat.setOnClickListener(v -> {
+            if (isCarServiceBlocked()) {
+                dispatchFallbackClimate(
+                        "Подогрев лобового",
+                        null,
+                        new String[]{"front_windshield_heating", "подогрев лоб", "обогрев лоб", "windshield_heat"},
+                        true
+                );
+                return;
+            }
+            climateController.setFrontWindshieldHeat(!currentState.windshieldHeatOn);
         });
 
         btnRearDefrost.setOnClickListener(v -> {
@@ -559,6 +646,9 @@ public class MainActivity extends AppCompatActivity {
             }
         });
 
+        bindRearSeatButtons(true, btnRearLeft0, btnRearLeft1, btnRearLeft2);
+        bindRearSeatButtons(false, btnRearRight0, btnRearRight1, btnRearRight2);
+
         findViewById(R.id.btnTurnOnAllMax).setOnClickListener(v -> {
             if (isCarServiceBlocked()) {
                 int curD = prefs.getInt("driver_level", 0);
@@ -576,7 +666,7 @@ public class MainActivity extends AppCompatActivity {
                 climateController.setSeatHeat(ChanganVehicleProperties.AREA_PASSENGER, 3);
             }
             scheduleAutoOff();
-            Toast.makeText(this, "Оба сиденья включены на максимум (3)", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Передние сиденья включены на максимум (3)", Toast.LENGTH_SHORT).show();
         });
 
         findViewById(R.id.btnTurnOffAll).setOnClickListener(v -> {
@@ -592,6 +682,8 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit()
                         .putInt("driver_level", 0)
                         .putInt("passenger_level", 0)
+                        .putInt("rear_left_level", 0)
+                        .putInt("rear_right_level", 0)
                         .putInt("driver_vent", 0)
                         .putInt("passenger_vent", 0)
                         .apply();
@@ -600,35 +692,31 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit()
                         .putInt("driver_level", 0)
                         .putInt("passenger_level", 0)
+                        .putInt("rear_left_level", 0)
+                        .putInt("rear_right_level", 0)
                         .putInt("driver_vent", 0)
                         .putInt("passenger_vent", 0)
                         .apply();
-                climateController.setSeatHeat(ChanganVehicleProperties.AREA_DRIVER, 0);
-                climateController.setSeatHeat(ChanganVehicleProperties.AREA_PASSENGER, 0);
+                climateController.turnOffAllSeats();
                 climateController.setSeatVent(ChanganVehicleProperties.AREA_DRIVER, 0);
                 climateController.setSeatVent(ChanganVehicleProperties.AREA_PASSENGER, 0);
             }
-            Toast.makeText(this, "Подогрев и вентиляция выключены", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "Все 4 сиденья и вентиляция выключены", Toast.LENGTH_SHORT).show();
         });
 
-        findViewById(R.id.btnFloating).setOnClickListener(v -> {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && !Settings.canDrawOverlays(this)) {
-                Intent intent = new Intent(
-                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                        Uri.parse("package:" + getPackageName())
-                );
-                startActivity(intent);
-                Toast.makeText(this, "Разрешите показ поверх других окон и нажмите ещё раз", Toast.LENGTH_LONG).show();
-            } else {
-                Intent serviceIntent = new Intent(this, FloatingSeatService.class);
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    startForegroundService(serviceIntent);
-                } else {
-                    startService(serviceIntent);
+        if (rowFloatingToggle != null) {
+            rowFloatingToggle.setOnClickListener(v -> handleFloatingRowClick());
+        }
+        if (swFloating != null) {
+            swFloating.setOnCheckedChangeListener((buttonView, isChecked) -> {
+                if (!isSyncingFloatingSwitch) {
+                    applyFloatingToggle(isChecked);
                 }
-                Toast.makeText(this, "Плавающая кнопка включена", Toast.LENGTH_SHORT).show();
-            }
-        });
+            });
+        }
+        if (btnBackgroundSettings != null) {
+            btnBackgroundSettings.setOnClickListener(v -> openBackgroundAutostartSettings());
+        }
 
         btnCheckUpdate.setText(OtaUpdater.formatButtonLabel(this));
         btnCheckUpdate.setOnClickListener(v -> OtaUpdater.checkForUpdate(this, true));
@@ -636,6 +724,32 @@ public class MainActivity extends AppCompatActivity {
             OtaUpdater.showRepoDialog(this, () -> btnCheckUpdate.setText(OtaUpdater.formatButtonLabel(this)));
             return true;
         });
+
+        if (btnChangelog != null) {
+            btnChangelog.setOnClickListener(v -> AppChangelog.showDialog(this, false));
+        }
+    }
+
+    private void bindRearSeatButtons(boolean isLeft, Button b0, Button b1, Button b2) {
+        if (b0 != null) b0.setOnClickListener(v -> applyRearSeatHeat(isLeft, 0));
+        if (b1 != null) b1.setOnClickListener(v -> applyRearSeatHeat(isLeft, 1));
+        if (b2 != null) b2.setOnClickListener(v -> applyRearSeatHeat(isLeft, 2));
+    }
+
+    private void applyRearSeatHeat(boolean isLeft, int level) {
+        int clamped = Math.max(0, Math.min(2, level));
+        int areaId = isLeft ? ChanganVehicleProperties.AREA_REAR_LEFT : ChanganVehicleProperties.AREA_REAR_RIGHT;
+        String prefKey = isLeft ? "rear_left_level" : "rear_right_level";
+        prefs.edit().putInt(prefKey, clamped).apply();
+        if (isCarServiceBlocked()) {
+            Toast.makeText(this, "Задние сиденья недоступны без прав CarService", Toast.LENGTH_SHORT).show();
+            renderClimateState(currentState);
+            return;
+        }
+        climateController.setSeatHeat(areaId, clamped);
+        if (clamped > 0) {
+            scheduleAutoOff();
+        }
     }
 
     private boolean applyDriverSeatHeat(int target) {
@@ -786,6 +900,13 @@ public class MainActivity extends AppCompatActivity {
         return prefs.getInt(isDriver ? "driver_vent" : "passenger_vent", 0);
     }
 
+    private int getDisplayedRearHeat(boolean isLeft) {
+        if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED) {
+            return isLeft ? currentState.rearLeftSeatHeat : currentState.rearRightSeatHeat;
+        }
+        return prefs.getInt(isLeft ? "rear_left_level" : "rear_right_level", 0);
+    }
+
     private void renderClimateState(ClimateState state) {
         currentState = state;
         isSyncingUi = true;
@@ -846,12 +967,51 @@ public class MainActivity extends AppCompatActivity {
                     + "  ·  Улица: "
                     + ChanganVehicleProperties.formatSensorTemp(state.getEffectiveOutsideTemp()));
 
+            if (tvBoardVoltage != null) {
+                tvBoardVoltage.setText(ChanganVehicleProperties.formatBoardVoltage(state.boardVoltage));
+                tvBoardVoltage.setTextColor(Color.parseColor(
+                        state.boardVoltage != null
+                                ? (state.boardVoltage >= 13.0f ? "#7AE0C4" : "#FFB74D")
+                                : "#8C93A2"
+                ));
+            }
+            if (tvBoardVoltageRaw != null) {
+                tvBoardVoltageRaw.setText(state.boardVoltageRaw != null
+                        ? "raw: " + state.boardVoltageRaw
+                        : "raw: --");
+            }
+
             tvAirQuality.setText("Мотор: "
                     + ChanganVehicleProperties.formatTempInt(state.coolantTemp)
                     + "  ·  Воздух (салон / улица): "
                     + ChanganVehicleProperties.formatAirQuality(state.airQualityIn)
                     + " / "
                     + ChanganVehicleProperties.formatAirQuality(state.airQualityOut));
+
+            if (tvPassengerOccupancy != null) {
+                String occStr;
+                if (state.frontPassengerOccupancy == null) {
+                    occStr = "--";
+                } else if (state.frontPassengerOccupancy == 1) {
+                    occStr = "1 (пассажир)";
+                } else {
+                    occStr = "0 (свободно)";
+                }
+                if (state.passengerAutoHeatTriggered) {
+                    occStr += " · автоподогрев сработал";
+                }
+                tvPassengerOccupancy.setText("Датчик присутствия переднего пассажира (557855997): " + occStr);
+                tvPassengerOccupancy.setTextColor(Color.parseColor(
+                        state.frontPassengerOccupancy != null && state.frontPassengerOccupancy == 1
+                                ? "#7AE0C4"
+                                : "#8C93A2"
+                ));
+            }
+
+            if (!handledPassengerAutoOff && state.passengerAutoHeatTriggered) {
+                handledPassengerAutoOff = true;
+                scheduleAutoOff();
+            }
 
             if (isCarServiceBlocked() && accessibilityReady) {
                 tvLastEvent.setText("Дублёр: " + SeatAccessibilityService.getLastActionLog());
@@ -862,7 +1022,9 @@ public class MainActivity extends AppCompatActivity {
             tvTempSet.setText(ChanganVehicleProperties.formatTempSet(state.targetTempSet));
 
             int fanDisplay = state.getEffectiveFanSpeed();
-            tvFanSpeed.setText("Вентилятор: " + fanDisplay + " (ACK: " + state.fanSpeedAck + ")");
+            tvFanSpeed.setText(fanDisplay != state.fanSpeedAck
+                    ? "Вентилятор: " + fanDisplay + " -> ACK: " + state.fanSpeedAck
+                    : "Вентилятор: " + fanDisplay + " (ACK: " + state.fanSpeedAck + ")");
             sbFanSpeed.setProgress(fanDisplay);
 
             tvWheelHeat.setText("Руль: " + (state.steeringWheelHeat > 0 ? "+" + state.steeringWheelHeat : state.steeringWheelHeat));
@@ -880,6 +1042,7 @@ public class MainActivity extends AppCompatActivity {
             styleToggleButton(btnDirDefrostFloor, state.fanDirection == ChanganVehicleProperties.FAN_DIR_DEFROST_FLOOR, "#7AE0C4", "#15171D");
 
             styleToggleButton(btnFrontDefrost, state.frontDefrostOn, "#FF7043", "#FFFFFF");
+            styleToggleButton(btnFrontWindshieldHeat, state.windshieldHeatOn, "#FF7043", "#FFFFFF");
             styleToggleButton(btnRearDefrost, state.rearDefrostOn, "#FF7043", "#FFFFFF");
             styleToggleButton(btnMaxDefrost, state.maxDefrostOn, "#E64A19", "#FFFFFF");
             styleToggleButton(btnIonizer, state.ionizerOn, "#66BB6A", "#15171D");
@@ -889,6 +1052,8 @@ public class MainActivity extends AppCompatActivity {
             int passengerHeat = getDisplayedHeat(false);
             int driverVent = getDisplayedVent(true);
             int passengerVent = getDisplayedVent(false);
+            int rearLeftHeat = getDisplayedRearHeat(true);
+            int rearRightHeat = getDisplayedRearHeat(false);
 
             sbDriver.setProgress(driverHeat);
             sbPassenger.setProgress(passengerHeat);
@@ -897,6 +1062,9 @@ public class MainActivity extends AppCompatActivity {
 
             updateDriverVisual(driverHeat, driverVent);
             updatePassengerVisual(passengerHeat, passengerVent);
+            updateRearSeatVisual(tvRearLeftLevel, rearLeftHeat, btnRearLeft0, btnRearLeft1, btnRearLeft2);
+            updateRearSeatVisual(tvRearRightLevel, rearRightHeat, btnRearRight0, btnRearRight1, btnRearRight2);
+            updateFloatingSwitchUi();
         } catch (Throwable t) {
             SeatHeaterApp.saveCrashTrace(getApplication(), "renderClimateState", t);
         } finally {
@@ -1076,11 +1244,146 @@ public class MainActivity extends AppCompatActivity {
         tvTimer.setText(mins == 0 ? "Таймер автоотключения: Выкл" : "Таймер автоотключения: " + mins + " мин");
     }
 
+    private void updateRearSeatVisual(TextView label, int level, Button b0, Button b1, Button b2) {
+        int clamped = Math.max(0, Math.min(2, level));
+        if (label != null) {
+            switch (clamped) {
+                case 1:
+                    label.setText("Ур. 1");
+                    label.setTextColor(Color.parseColor("#FF9E44"));
+                    break;
+                case 2:
+                    label.setText("Ур. 2");
+                    label.setTextColor(Color.parseColor("#FF6D3B"));
+                    break;
+                default:
+                    label.setText("Выкл (0)");
+                    label.setTextColor(Color.parseColor("#8C93A2"));
+                    break;
+            }
+        }
+        if (b0 != null) styleToggleButton(b0, clamped == 0, "#374151", "#FFFFFF");
+        if (b1 != null) styleToggleButton(b1, clamped == 1, "#FF9E44", "#15171D");
+        if (b2 != null) styleToggleButton(b2, clamped == 2, "#FF6D3B", "#FFFFFF");
+    }
+
+    private void ensureFloatingServiceOnStartup() {
+        boolean enabledPref = prefs.getBoolean(FloatingSeatService.PREF_FLOATING_ENABLED, true);
+        boolean canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+        if (enabledPref && canDraw && !FloatingSeatService.isOverlayShowing()) {
+            startFloatingOverlayService();
+        }
+    }
+
+    private void startFloatingOverlayService() {
+        Intent serviceIntent = new Intent(this, FloatingSeatService.class);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(serviceIntent);
+            } else {
+                startService(serviceIntent);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private void handleFloatingRowClick() {
+        boolean canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+        if (!canDraw) {
+            applyFloatingToggle(true);
+            return;
+        }
+        boolean currentlyActive = FloatingSeatService.isOverlayShowing();
+        applyFloatingToggle(!currentlyActive);
+    }
+
+    private void applyFloatingToggle(boolean turnOn) {
+        boolean canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+        if (!canDraw) {
+            prefs.edit().putBoolean(FloatingSeatService.PREF_FLOATING_ENABLED, true).apply();
+            updateFloatingSwitchUi();
+            Intent intent = new Intent(
+                    Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                    Uri.parse("package:" + getPackageName())
+            );
+            startActivity(intent);
+            Toast.makeText(this, "Разрешите показ поверх других окон", Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        prefs.edit().putBoolean(FloatingSeatService.PREF_FLOATING_ENABLED, turnOn).apply();
+        if (turnOn) {
+            startFloatingOverlayService();
+            Toast.makeText(this, "Плавающая кнопка включена", Toast.LENGTH_SHORT).show();
+            timerHandler.postDelayed(this::updateFloatingSwitchUi, 350L);
+        } else {
+            try {
+                stopService(new Intent(this, FloatingSeatService.class));
+            } catch (Throwable ignored) {
+            }
+            Toast.makeText(this, "Плавающая кнопка выключена", Toast.LENGTH_SHORT).show();
+            timerHandler.postDelayed(this::updateFloatingSwitchUi, 150L);
+        }
+        updateFloatingSwitchUi();
+    }
+
+    private void updateFloatingSwitchUi() {
+        if (tvFloatingStatus == null || swFloating == null) return;
+        boolean canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+        boolean showing = FloatingSeatService.isOverlayShowing();
+
+        isSyncingFloatingSwitch = true;
+        try {
+            if (!canDraw) {
+                tvFloatingStatus.setText("Плавающая кнопка: нет разрешения");
+                tvFloatingStatus.setTextColor(Color.parseColor("#FFB74D"));
+                swFloating.setChecked(false);
+                swFloating.setThumbTintList(ColorStateList.valueOf(Color.parseColor("#8C93A2")));
+                swFloating.setTrackTintList(ColorStateList.valueOf(Color.parseColor("#2A2E39")));
+            } else if (showing) {
+                tvFloatingStatus.setText("Плавающая кнопка: активна (поверх окон)");
+                tvFloatingStatus.setTextColor(Color.parseColor("#FFFFFF"));
+                swFloating.setChecked(true);
+                swFloating.setThumbTintList(ColorStateList.valueOf(Color.parseColor("#FF9800")));
+                swFloating.setTrackTintList(ColorStateList.valueOf(Color.parseColor("#6E440E")));
+            } else {
+                tvFloatingStatus.setText("Плавающая кнопка: выключена");
+                tvFloatingStatus.setTextColor(Color.parseColor("#D0D5DF"));
+                swFloating.setChecked(false);
+                swFloating.setThumbTintList(ColorStateList.valueOf(Color.parseColor("#8C93A2")));
+                swFloating.setTrackTintList(ColorStateList.valueOf(Color.parseColor("#2A2E39")));
+            }
+        } finally {
+            isSyncingFloatingSwitch = false;
+        }
+    }
+
+    private void openBackgroundAutostartSettings() {
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + getPackageName()));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+            Toast.makeText(this, "Разрешите работу в фоне и автозапуск для UNI-S Климат", Toast.LENGTH_LONG).show();
+            return;
+        } catch (Throwable ignored) {
+        }
+        try {
+            startActivity(new Intent(Settings.ACTION_SETTINGS));
+        } catch (Throwable t) {
+            Toast.makeText(this, "Откройте Настройки -> Приложения -> UNI-S Климат", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void scheduleAutoOff() {
         if (turnOffRunnable != null) timerHandler.removeCallbacks(turnOffRunnable);
         int idx = Math.max(0, Math.min(timerOptions.length - 1, sbTimer.getProgress()));
         int mins = timerOptions[idx];
-        if (mins > 0 && (sbDriver.getProgress() > 0 || sbPassenger.getProgress() > 0)) {
+        boolean anyHeat = sbDriver.getProgress() > 0
+                || sbPassenger.getProgress() > 0
+                || getDisplayedRearHeat(true) > 0
+                || getDisplayedRearHeat(false) > 0;
+        if (mins > 0 && anyHeat) {
             turnOffRunnable = () -> {
                 if (isCarServiceBlocked()) {
                     int curD = prefs.getInt("driver_level", 0);
@@ -1088,16 +1391,172 @@ public class MainActivity extends AppCompatActivity {
                     int tapsD = computeTaps(curD, 0, true);
                     int tapsP = computeTaps(curP, 0, true);
                     if (dispatchFallbackSeat(false, SeatAccessibilityService.ZONE_BOTH, tapsD, tapsP)) {
-                        prefs.edit().putInt("driver_level", 0).putInt("passenger_level", 0).apply();
+                        prefs.edit()
+                                .putInt("driver_level", 0)
+                                .putInt("passenger_level", 0)
+                                .putInt("rear_left_level", 0)
+                                .putInt("rear_right_level", 0)
+                                .apply();
                         renderClimateState(currentState);
                     }
                 } else {
-                    prefs.edit().putInt("driver_level", 0).putInt("passenger_level", 0).apply();
-                    climateController.setSeatHeat(ChanganVehicleProperties.AREA_DRIVER, 0);
-                    climateController.setSeatHeat(ChanganVehicleProperties.AREA_PASSENGER, 0);
+                    prefs.edit()
+                            .putInt("driver_level", 0)
+                            .putInt("passenger_level", 0)
+                            .putInt("rear_left_level", 0)
+                            .putInt("rear_right_level", 0)
+                            .apply();
+                    climateController.turnOffAllSeats();
                 }
             };
             timerHandler.postDelayed(turnOffRunnable, mins * 60 * 1000L);
+        }
+    }
+
+    private List<String> findInstalledStockLaunchers() {
+        Set<String> candidates = new LinkedHashSet<>();
+        candidates.add("com.incall.apps.launcher");
+        candidates.add("com.incall.apps.launchertechnology");
+        candidates.add("com.changan.launcher");
+        candidates.add("com.changan.apps.launcher");
+
+        PackageManager pm = getPackageManager();
+        try {
+            Intent homeIntent = new Intent(Intent.ACTION_MAIN);
+            homeIntent.addCategory(Intent.CATEGORY_HOME);
+            List<ResolveInfo> homes = pm.queryIntentActivities(homeIntent, 0);
+            if (homes != null) {
+                for (ResolveInfo ri : homes) {
+                    if (ri.activityInfo != null && ri.activityInfo.packageName != null) {
+                        String pkg = ri.activityInfo.packageName;
+                        if (pkg.startsWith("com.incall.") || pkg.startsWith("com.changan.")) {
+                            candidates.add(pkg);
+                        }
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        List<String> installed = new ArrayList<>();
+        for (String pkg : candidates) {
+            if (pkg.equals(getPackageName())) continue;
+            try {
+                pm.getPackageInfo(pkg, 0);
+                installed.add(pkg);
+            } catch (Throwable ignored) {
+            }
+        }
+        return installed;
+    }
+
+    private void cleanStockLauncher() {
+        List<String> targets = findInstalledStockLaunchers();
+        if (targets.isEmpty()) {
+            Toast.makeText(this, "Штатный лаунчер Changan не найден", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        btnCleanLauncher.setEnabled(false);
+        btnCleanLauncher.setText("Очистка...");
+
+        ActivityManager am = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+        long beforeAvailMb = getAvailableMemoryMb(am);
+
+        new Thread(() -> {
+            boolean forceStopped = false;
+            for (String pkg : targets) {
+                if (am != null) {
+                    try {
+                        am.killBackgroundProcesses(pkg);
+                    } catch (Throwable ignored) {
+                    }
+                    try {
+                        Method m = am.getClass().getMethod("forceStopPackage", String.class);
+                        m.invoke(am, pkg);
+                        forceStopped = true;
+                    } catch (Throwable ignored) {
+                    }
+                }
+                if (runShellCommand(new String[]{"am", "force-stop", pkg})) {
+                    forceStopped = true;
+                } else if (hasSuBinary() && runShellCommand(new String[]{"su", "-c", "am force-stop " + pkg})) {
+                    forceStopped = true;
+                }
+            }
+
+            try {
+                Thread.sleep(260L);
+            } catch (InterruptedException ignored) {
+            }
+            long afterAvailMb = getAvailableMemoryMb(am);
+            long freedMb = Math.max(0L, afterAvailMb - beforeAvailMb);
+            final boolean finalForce = forceStopped;
+
+            runOnUiThread(() -> {
+                btnCleanLauncher.setEnabled(true);
+                btnCleanLauncher.setText("Очистить лаунчер");
+                String msg = finalForce
+                        ? (freedMb > 0
+                        ? "Штатный лаунчер очищен (+" + freedMb + " МБ RAM)"
+                        : "Штатный лаунчер выгружен из памяти")
+                        : (freedMb > 0
+                        ? "Фон штатного лаунчера очищен (+" + freedMb + " МБ RAM)"
+                        : "Фон штатного лаунчера очищен (удержание -> Настройки)");
+                if (tvLastEvent != null) {
+                    tvLastEvent.setText("Лаунчер: " + String.join(", ", targets) + " -> " + msg);
+                }
+                Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
+            });
+        }).start();
+    }
+
+    private void openStockLauncherAppSettings() {
+        List<String> targets = findInstalledStockLaunchers();
+        String pkg = targets.isEmpty() ? "com.incall.apps.launcher" : targets.get(0);
+        try {
+            Intent intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+            intent.setData(Uri.parse("package:" + pkg));
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(intent);
+        } catch (Throwable t) {
+            Toast.makeText(this, "Не удалось открыть настройки " + pkg, Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private static long getAvailableMemoryMb(ActivityManager am) {
+        if (am == null) return 0L;
+        try {
+            ActivityManager.MemoryInfo mi = new ActivityManager.MemoryInfo();
+            am.getMemoryInfo(mi);
+            return mi.availMem / (1024L * 1024L);
+        } catch (Throwable ignored) {
+            return 0L;
+        }
+    }
+
+    private static boolean hasSuBinary() {
+        String[] paths = {"/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su"};
+        for (String p : paths) {
+            if (new File(p).exists()) return true;
+        }
+        return false;
+    }
+
+    private static boolean runShellCommand(String[] cmd) {
+        Process p = null;
+        try {
+            p = Runtime.getRuntime().exec(cmd);
+            int code = p.waitFor();
+            return code == 0;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (p != null) {
+                try {
+                    p.destroy();
+                } catch (Throwable ignored) {
+                }
+            }
         }
     }
 }

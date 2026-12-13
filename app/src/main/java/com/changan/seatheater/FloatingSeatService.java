@@ -12,6 +12,7 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
@@ -23,6 +24,13 @@ import android.widget.Toast;
 
 public class FloatingSeatService extends Service {
     public static final String EXTRA_FROM_BOOT = "from_boot";
+    public static final String PREF_FLOATING_ENABLED = "floating_enabled";
+
+    private static volatile boolean overlayShowing = false;
+
+    public static boolean isOverlayShowing() {
+        return overlayShowing;
+    }
 
     private WindowManager windowManager;
     private View floatingView;
@@ -31,12 +39,17 @@ public class FloatingSeatService extends Service {
 
     private ChanganClimateController climateController;
     private ClimateState currentState = new ClimateState();
+    private boolean handledPassengerAutoOff = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private Runnable autoOffRunnable;
 
     private final ChanganClimateController.Listener climateListener = state -> {
         currentState = state;
+        if (!handledPassengerAutoOff && state.passengerAutoHeatTriggered) {
+            handledPassengerAutoOff = true;
+            scheduleAutoOff();
+        }
         updateFloatingBadge();
     };
 
@@ -49,21 +62,55 @@ public class FloatingSeatService extends Service {
             climateController.retain(climateListener);
         } catch (Throwable ignored) {
         }
-        setupFloatingButton();
+        ensureOverlayState();
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false)) {
+        boolean fromBoot = intent != null && intent.getBooleanExtra(EXTRA_FROM_BOOT, false);
+        ensureOverlayState();
+        if (fromBoot) {
             scheduleBootAutoStart();
         }
         updateFloatingBadge();
         return START_STICKY;
     }
 
+    private void ensureOverlayState() {
+        SharedPreferences prefs = getSharedPreferences("seat_prefs", MODE_PRIVATE);
+        boolean enabled = prefs.getBoolean(PREF_FLOATING_ENABLED, true);
+        boolean canDraw = Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this);
+
+        if (enabled && canDraw) {
+            if (floatingView == null) {
+                setupFloatingButton();
+            }
+        } else {
+            detachFloatingButton();
+        }
+    }
+
+    private void detachFloatingButton() {
+        if (floatingView != null && windowManager != null) {
+            try {
+                windowManager.removeView(floatingView);
+            } catch (Exception ignored) {
+            }
+        }
+        floatingView = null;
+        ivFloatingIcon = null;
+        tvFloatingLevel = null;
+        overlayShowing = false;
+    }
+
     private void scheduleBootAutoStart() {
         SharedPreferences prefs = getSharedPreferences("seat_prefs", MODE_PRIVATE);
-        if (!prefs.getBoolean("auto_start", false)) return;
+        if (!prefs.getBoolean("auto_start", false)) {
+            if (!overlayShowing && !prefs.getBoolean(PREF_FLOATING_ENABLED, true)) {
+                stopSelf();
+            }
+            return;
+        }
         attemptBootAutoStart(0, 12000L);
     }
 
@@ -88,7 +135,7 @@ public class FloatingSeatService extends Service {
                 return;
             }
             int targetLevel = Math.max(1, Math.min(3, prefs.getInt("auto_start_level", 3)));
-            if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED) {
+            if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED && climateController != null) {
                 climateController.setSeatHeat(ChanganVehicleProperties.AREA_DRIVER, targetLevel);
                 prefs.edit().putInt("driver_level", targetLevel).apply();
                 scheduleAutoOff();
@@ -115,10 +162,14 @@ public class FloatingSeatService extends Service {
         if (mins <= 0) return;
 
         autoOffRunnable = () -> {
-            if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED) {
-                climateController.setSeatHeat(ChanganVehicleProperties.AREA_DRIVER, 0);
-                climateController.setSeatHeat(ChanganVehicleProperties.AREA_PASSENGER, 0);
-                prefs.edit().putInt("driver_level", 0).putInt("passenger_level", 0).apply();
+            if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED && climateController != null) {
+                climateController.turnOffAllSeats();
+                prefs.edit()
+                        .putInt("driver_level", 0)
+                        .putInt("passenger_level", 0)
+                        .putInt("rear_left_level", 0)
+                        .putInt("rear_right_level", 0)
+                        .apply();
             } else {
                 SeatAccessibilityService svc = SeatAccessibilityService.getInstance();
                 if (svc != null) {
@@ -126,7 +177,12 @@ public class FloatingSeatService extends Service {
                     int curP = prefs.getInt("passenger_level", 0);
                     int tapsD = MainActivity.computeTaps(curD, 0, true);
                     int tapsP = MainActivity.computeTaps(curP, 0, true);
-                    prefs.edit().putInt("driver_level", 0).putInt("passenger_level", 0).apply();
+                    prefs.edit()
+                            .putInt("driver_level", 0)
+                            .putInt("passenger_level", 0)
+                            .putInt("rear_left_level", 0)
+                            .putInt("rear_right_level", 0)
+                            .apply();
                     if (tapsD > 0 || tapsP > 0) {
                         svc.triggerSeatHeat(SeatAccessibilityService.ZONE_BOTH, tapsD, tapsP, true);
                     }
@@ -137,21 +193,66 @@ public class FloatingSeatService extends Service {
         handler.postDelayed(autoOffRunnable, mins * 60 * 1000L);
     }
 
+    private boolean isAnySeatHeatActive(SharedPreferences prefs) {
+        if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED) {
+            return currentState.hasAnySeatHeatOn();
+        }
+        return prefs.getInt("driver_level", 0) > 0
+                || prefs.getInt("passenger_level", 0) > 0
+                || prefs.getInt("rear_left_level", 0) > 0
+                || prefs.getInt("rear_right_level", 0) > 0;
+    }
+
     private void handleFloatingTap() {
         SharedPreferences prefs = getSharedPreferences("seat_prefs", MODE_PRIVATE);
-        int curD = currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED
-                ? currentState.driverSeatHeat
-                : prefs.getInt("driver_level", 0);
-        int nextD = (curD > 0) ? 0 : 3;
+        boolean anyOn = isAnySeatHeatActive(prefs);
 
-        if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED) {
-            climateController.setSeatHeat(ChanganVehicleProperties.AREA_DRIVER, nextD);
-            prefs.edit().putInt("driver_level", nextD).apply();
+        if (anyOn) {
+            if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED && climateController != null) {
+                climateController.turnOffAllSeats();
+                prefs.edit()
+                        .putInt("driver_level", 0)
+                        .putInt("passenger_level", 0)
+                        .putInt("rear_left_level", 0)
+                        .putInt("rear_right_level", 0)
+                        .apply();
+            } else {
+                SeatAccessibilityService svc = SeatAccessibilityService.getInstance();
+                if (svc != null) {
+                    int curD = prefs.getInt("driver_level", 0);
+                    int curP = prefs.getInt("passenger_level", 0);
+                    int tapsD = MainActivity.computeTaps(curD, 0, true);
+                    int tapsP = MainActivity.computeTaps(curP, 0, true);
+                    prefs.edit()
+                            .putInt("driver_level", 0)
+                            .putInt("passenger_level", 0)
+                            .putInt("rear_left_level", 0)
+                            .putInt("rear_right_level", 0)
+                            .apply();
+                    if (tapsD > 0 || tapsP > 0) {
+                        svc.triggerSeatHeat(SeatAccessibilityService.ZONE_BOTH, tapsD, tapsP, true);
+                    }
+                } else {
+                    openMainScreen();
+                    Toast.makeText(this, "Нет прав CarService — откройте штатный климат", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+            }
+            if (autoOffRunnable != null) handler.removeCallbacks(autoOffRunnable);
+            updateFloatingBadge();
+            Toast.makeText(this, "Подогрев всех сидений: ВЫКЛ", Toast.LENGTH_SHORT).show();
+            return;
+        }
+
+        if (currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED && climateController != null) {
+            climateController.setSeatHeat(ChanganVehicleProperties.AREA_DRIVER, 3);
+            prefs.edit().putInt("driver_level", 3).apply();
         } else {
             SeatAccessibilityService svc = SeatAccessibilityService.getInstance();
             if (svc != null) {
-                int taps = MainActivity.computeTaps(curD, nextD, true);
-                prefs.edit().putInt("driver_level", nextD).apply();
+                int curD = prefs.getInt("driver_level", 0);
+                int taps = MainActivity.computeTaps(curD, 3, true);
+                prefs.edit().putInt("driver_level", 3).apply();
                 if (taps > 0) {
                     svc.triggerSeatHeat(SeatAccessibilityService.ZONE_DRIVER, taps, 0, true);
                 }
@@ -163,22 +264,14 @@ public class FloatingSeatService extends Service {
         }
 
         updateFloatingBadge();
-        if (nextD > 0) {
-            scheduleAutoOff();
-            Toast.makeText(this, "Подогрев сиденья: ВКЛ", Toast.LENGTH_SHORT).show();
-        } else {
-            if (autoOffRunnable != null) handler.removeCallbacks(autoOffRunnable);
-            Toast.makeText(this, "Подогрев сиденья: ВЫКЛ", Toast.LENGTH_SHORT).show();
-        }
+        scheduleAutoOff();
+        Toast.makeText(this, "Подогрев сиденья: ВКЛ", Toast.LENGTH_SHORT).show();
     }
 
     private void updateFloatingBadge() {
         if (ivFloatingIcon == null || tvFloatingLevel == null) return;
         SharedPreferences prefs = getSharedPreferences("seat_prefs", MODE_PRIVATE);
-        int rawLvl = currentState.connectionStatus == ClimateState.ConnectionStatus.CONNECTED
-                ? currentState.driverSeatHeat
-                : prefs.getInt("driver_level", 0);
-        boolean isOn = rawLvl > 0;
+        boolean isOn = isAnySeatHeatActive(prefs);
         ivFloatingIcon.setColorFilter(Color.parseColor(isOn ? "#FF3D28" : "#8C93A2"));
         if (isOn) {
             tvFloatingLevel.setText("ON");
@@ -196,7 +289,10 @@ public class FloatingSeatService extends Service {
 
     private void setupFloatingButton() {
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
-        if (windowManager == null) return;
+        if (windowManager == null) {
+            overlayShowing = false;
+            return;
+        }
 
         floatingView = LayoutInflater.from(this).inflate(R.layout.layout_floating_button, null);
         ivFloatingIcon = floatingView.findViewById(R.id.ivFloatingIcon);
@@ -257,7 +353,10 @@ public class FloatingSeatService extends Service {
                             handler.removeCallbacks(longPressRunnable);
                             params.x = initialX + dx;
                             params.y = initialY + dy;
-                            windowManager.updateViewLayout(floatingView, params);
+                            try {
+                                windowManager.updateViewLayout(floatingView, params);
+                            } catch (Exception ignored) {
+                            }
                         }
                         return true;
                     case MotionEvent.ACTION_CANCEL:
@@ -270,7 +369,12 @@ public class FloatingSeatService extends Service {
 
         try {
             windowManager.addView(floatingView, params);
+            overlayShowing = true;
         } catch (Exception ignored) {
+            overlayShowing = false;
+            floatingView = null;
+            ivFloatingIcon = null;
+            tvFloatingLevel = null;
         }
     }
 
@@ -300,12 +404,7 @@ public class FloatingSeatService extends Service {
         if (climateController != null) {
             climateController.release(climateListener);
         }
-        if (floatingView != null && windowManager != null) {
-            try {
-                windowManager.removeView(floatingView);
-            } catch (Exception ignored) {
-            }
-        }
+        detachFloatingButton();
     }
 
     @Override

@@ -12,6 +12,11 @@ public final class ChanganVehicleProperties {
     public static final int HU_ENVIRONMENTAL_TEMP = 0x294034a1;
     public static final int ID_OUTSIDE_AIR_TEMP = 0x11600303; // 291505923 (CarSensorManager / CarHvacManager)
 
+    // Системные датчики CarPropertyManager / CarSensorManager
+    public static final int ID_IP_SRS_FRONT_PSG_OCCUPANCY = 557855997; // Датчик присутствия переднего пассажира (Area 0, 0/1)
+    public static final int SENSOR_BODY_BATTERY_U_BATT_INFO = 557845122; // Основной вольтаж АКБ/генератора (Area 0)
+    public static final int SENSOR_TYPE_CAR_VOLTAGE_STATUS = 557903971;  // Резервный вольтаж бортовой сети (Area 0)
+
     // Управление климатом (чтение/запись, access: 0x3)
     public static final int HVAC_POWER_ON = 0x15400510;
     public static final int HVAC_AC_ON = 0x15400505;
@@ -25,7 +30,8 @@ public final class ChanganVehicleProperties {
     public static final int HVAC_FAN_SPEED_ACK = 0x15400514;      // Фактическая скорость от MCU (0..7)
     public static final int HVAC_FAN_DIRECTION = 0x15400501;
     public static final int HVAC_TEMPERATURE_SET = 0x15600503;    // Запись в Area 0x1
-    public static final int HVAC_DEFROSTER = 0x13400504;
+    public static final int HVAC_DEFROSTER = 0x13400504;          // Обдув лобового/заднего (Area 0x1/0x2, 2=ВКЛ, 1=ВЫКЛ)
+    public static final int HVAC_FRONT_WINDSHIELD_WARM = 0x21403456; // Эл. подогрев лобового нитями (Area 0x1000000, 1=ВКЛ, 2=ВЫКЛ)
     public static final int HVAC_MAX_DEFROST_ON = 0x15200507;
     public static final int HVAC_SEAT_TEMPERATURE = 0x1540050b;
     public static final int HVAC_SEAT_VENTILATION = 0x15400513;
@@ -33,7 +39,7 @@ public final class ChanganVehicleProperties {
     public static final int HVAC_ION_GENERATOR_ON = 0x21401909;
     public static final int HVAC_AUTO_DEFOG_SWITCH = 0x21403412;
     public static final int HVAC_DISPLAY_REQ = 0x21401907;        // Событие штатного табло климата
-    public static final int ENGINE_COOLAN_TEMPERATURE = 0x21403200; // ОЖ мотора (raw - 40)
+    public static final int ENGINE_COOLAN_TEMPERATURE = 0x21403200; // ОЖ мотора ((raw * 0.75) - 48)
 
     // AreaId (HEX)
     public static final int AREA_GLOBAL = 0x0;
@@ -43,6 +49,8 @@ public final class ChanganVehicleProperties {
     public static final int AREA_OUTSIDE_ALT = 0x4;
     public static final int AREA_DRIVER = 0x1;
     public static final int AREA_PASSENGER = 0x4;
+    public static final int AREA_REAR_LEFT = 16;                    // 0x10 (car_dump: 356517131 supportedArea 16)
+    public static final int AREA_REAR_RIGHT = 64;                   // 0x40 (car_dump: 356517131 supportedArea 64)
     public static final int AREA_FRONT_ROW = 0xf;
     public static final int AREA_WINDSHIELD_FRONT = 0x1;
     public static final int AREA_WINDSHIELD_REAR = 0x2;
@@ -90,12 +98,22 @@ public final class ChanganVehicleProperties {
             HVAC_FAN_DIRECTION,
             HVAC_TEMPERATURE_SET,
             HVAC_DEFROSTER,
+            HVAC_FRONT_WINDSHIELD_WARM,
             HVAC_MAX_DEFROST_ON,
             HVAC_SEAT_TEMPERATURE,
             HVAC_SEAT_VENTILATION,
             HVAC_STEERING_WHEEL_HEAT,
             HVAC_ION_GENERATOR_ON,
-            HVAC_AUTO_DEFOG_SWITCH
+            HVAC_AUTO_DEFOG_SWITCH,
+            ID_IP_SRS_FRONT_PSG_OCCUPANCY,
+            SENSOR_BODY_BATTERY_U_BATT_INFO,
+            SENSOR_TYPE_CAR_VOLTAGE_STATUS
+    };
+
+    public static final int[] EXTRA_CAR_PROPERTY_SENSORS = {
+            ID_IP_SRS_FRONT_PSG_OCCUPANCY,
+            SENSOR_BODY_BATTERY_U_BATT_INFO,
+            SENSOR_TYPE_CAR_VOLTAGE_STATUS
     };
 
     public static Float decodeInOutTemp(int raw) {
@@ -113,8 +131,8 @@ public final class ChanganVehicleProperties {
         if (raw < 0 || raw >= INVALID_TEMP_SENTINEL) {
             return null;
         }
-        int decoded = raw - 40;
-        if (decoded < -50 || decoded > 160) {
+        int decoded = Math.round((raw * 0.75f) - 48.0f);
+        if (decoded < -48 || decoded > 145) {
             return null;
         }
         return decoded;
@@ -151,6 +169,31 @@ public final class ChanganVehicleProperties {
             return "--";
         }
         return String.valueOf(value);
+    }
+
+    public static Float decodeBoardVoltage(int raw) {
+        if (raw <= 0 || raw == INVALID_TEMP_SENTINEL || raw == 65535) {
+            return null;
+        }
+        float volts;
+        if (raw > 1000) {
+            volts = raw / 1000.0f;
+        } else if (raw > 50) {
+            volts = raw / 10.0f;
+        } else {
+            volts = (float) raw;
+        }
+        if (volts < 4.0f || volts > 32.0f) {
+            return null;
+        }
+        return Math.round(volts * 10.0f) / 10.0f;
+    }
+
+    public static String formatBoardVoltage(Float volts) {
+        if (volts == null || volts <= 0.0f) {
+            return "--.- V";
+        }
+        return String.format(Locale.US, "%.1f V", volts);
     }
 
     public static String hex(int id) {

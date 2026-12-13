@@ -21,6 +21,13 @@ public class ClimateState {
     public Integer airQualityIn = null;
     public Integer airQualityOut = null;
 
+    // Датчик присутствия переднего пассажира (557855997: 0/1) и напряжение сети (557845122 / 557903971)
+    public Integer frontPassengerOccupancy = null;
+    public boolean passengerAutoHeatTriggered = false;
+    public Float boardVoltage = null;
+    public Integer boardVoltageRaw = null;
+    public String boardVoltageSource = "";
+
     // Основные режимы климата (1-зонный климат)
     public boolean powerOn = false;
     public boolean acOn = false;
@@ -32,19 +39,23 @@ public class ClimateState {
     // Вентилятор и распределение
     public int fanSpeedTarget = 0;
     public int fanSpeedAck = 0;
+    public long fanTargetLockUntilMs = 0L;
     public int fanDirection = ChanganVehicleProperties.FAN_DIR_FACE;
 
     // Целевая температура 1-зонного климата (Float)
     public Float targetTempSet = null;
 
-    // Обдув стёкол
+    // Обдув и электрообогрев стёкол
     public boolean frontDefrostOn = false;
     public boolean rearDefrostOn = false;
     public boolean maxDefrostOn = false;
+    public boolean windshieldHeatOn = false;
 
-    // Сиденья водителя и пассажира (0..3)
+    // Сиденья (водитель=1, передний пассажир=4, задний левый=16, задний правый=64)
     public int driverSeatHeat = 0;
     public int passengerSeatHeat = 0;
+    public int rearLeftSeatHeat = 0;
+    public int rearRightSeatHeat = 0;
     public int driverSeatVent = 0;
     public int passengerSeatVent = 0;
 
@@ -58,7 +69,17 @@ public class ClimateState {
     }
 
     public int getEffectiveFanSpeed() {
-        return fanSpeedAck > 0 ? fanSpeedAck : fanSpeedTarget;
+        if (fanTargetLockUntilMs > System.currentTimeMillis()) {
+            return fanSpeedTarget;
+        }
+        return fanSpeedAck >= 0 ? fanSpeedAck : fanSpeedTarget;
+    }
+
+    public boolean hasAnySeatHeatOn() {
+        return driverSeatHeat > 0
+                || passengerSeatHeat > 0
+                || rearLeftSeatHeat > 0
+                || rearRightSeatHeat > 0;
     }
 
     public ClimateState copy() {
@@ -74,6 +95,12 @@ public class ClimateState {
         c.airQualityIn = this.airQualityIn;
         c.airQualityOut = this.airQualityOut;
 
+        c.frontPassengerOccupancy = this.frontPassengerOccupancy;
+        c.passengerAutoHeatTriggered = this.passengerAutoHeatTriggered;
+        c.boardVoltage = this.boardVoltage;
+        c.boardVoltageRaw = this.boardVoltageRaw;
+        c.boardVoltageSource = this.boardVoltageSource;
+
         c.powerOn = this.powerOn;
         c.acOn = this.acOn;
         c.maxAcOn = this.maxAcOn;
@@ -83,6 +110,7 @@ public class ClimateState {
 
         c.fanSpeedTarget = this.fanSpeedTarget;
         c.fanSpeedAck = this.fanSpeedAck;
+        c.fanTargetLockUntilMs = this.fanTargetLockUntilMs;
         c.fanDirection = this.fanDirection;
 
         c.targetTempSet = this.targetTempSet;
@@ -90,9 +118,12 @@ public class ClimateState {
         c.frontDefrostOn = this.frontDefrostOn;
         c.rearDefrostOn = this.rearDefrostOn;
         c.maxDefrostOn = this.maxDefrostOn;
+        c.windshieldHeatOn = this.windshieldHeatOn;
 
         c.driverSeatHeat = this.driverSeatHeat;
         c.passengerSeatHeat = this.passengerSeatHeat;
+        c.rearLeftSeatHeat = this.rearLeftSeatHeat;
+        c.rearRightSeatHeat = this.rearRightSeatHeat;
         c.driverSeatVent = this.driverSeatVent;
         c.passengerSeatVent = this.passengerSeatVent;
 
